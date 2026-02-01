@@ -6,6 +6,9 @@ import {
   installUnhandledRejectionHandler,
 } from "./unhandled-rejections.js";
 
+import { isAbortError, isTransientNetworkError } from "./unhandled-rejections.js";
+
+
 describe("isAbortError", () => {
   it("returns true for error with name AbortError", () => {
     const error = new Error("aborted");
