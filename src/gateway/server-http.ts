@@ -63,8 +63,11 @@ function sendJson(res: ServerResponse, status: number, body: unknown) {
  * This allows applying the loopback guard only for Control UI requests.
  */
 function isControlUiPath(url: string | undefined, basePath: string): boolean {
-  if (!url) return false;
+  if (!url) {
+    return false;
+  }
   const pathname = new URL(url, "http://localhost").pathname;
+
   const normalized = normalizeControlUiBasePath(basePath);
 
   // Check avatar prefix
@@ -353,7 +356,9 @@ export function createGatewayHttpServer(opts: {
       res.statusCode = 404;
       res.setHeader("Content-Type", "text/plain; charset=utf-8");
       res.end("Not Found");
-    } catch {
+    } catch (err) {
+      // eslint-disable-next-line no-console
+      console.error("Internal Server Error in Gateway HTTP Server:", err);
       res.statusCode = 500;
       res.setHeader("Content-Type", "text/plain; charset=utf-8");
       res.end("Internal Server Error");
