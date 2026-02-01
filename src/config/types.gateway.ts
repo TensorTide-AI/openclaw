@@ -70,6 +70,11 @@ export type GatewayControlUiConfig = {
   allowInsecureAuth?: boolean;
   /** DANGEROUS: Disable device identity checks for the Control UI (default: false). */
   dangerouslyDisableDeviceAuth?: boolean;
+  /**
+   * If true, reject non-loopback Control UI requests with HTTP 403.
+   * If false (default), log a warning but allow the request.
+   */
+  strictLoopback?: boolean;
 };
 
 export type GatewayAuthMode = "token" | "password";

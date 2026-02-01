@@ -14,6 +14,7 @@ import { handleA2uiHttpRequest } from "../canvas-host/a2ui.js";
 import { loadConfig } from "../config/config.js";
 import { handleSlackHttpRequest } from "../slack/http/index.js";
 import { createControlUiLoopbackGuard } from "./control-ui-loopback-guard.js";
+import { CONTROL_UI_AVATAR_PREFIX, normalizeControlUiBasePath } from "./control-ui-shared.js";
 import { handleControlUiAvatarRequest, handleControlUiHttpRequest } from "./control-ui.js";
 import { applyHookMappings } from "./hooks-mapping.js";
 import {
@@ -57,6 +58,34 @@ function sendJson(res: ServerResponse, status: number, body: unknown) {
   res.end(JSON.stringify(body));
 }
 
+/**
+ * Check if a URL targets Control UI paths (without writing to response).
+ * This allows applying the loopback guard only for Control UI requests.
+ */
+function isControlUiPath(url: string | undefined, basePath: string): boolean {
+  if (!url) return false;
+  const pathname = new URL(url, "http://localhost").pathname;
+  const normalized = normalizeControlUiBasePath(basePath);
+
+  // Check avatar prefix
+  const avatarPrefix = normalized
+    ? `${normalized}${CONTROL_UI_AVATAR_PREFIX}/`
+    : `${CONTROL_UI_AVATAR_PREFIX}/`;
+  if (pathname.startsWith(avatarPrefix)) {
+    return true;
+  }
+
+  // Check base path
+  if (normalized) {
+    // With custom base path: must start with basePath/
+    return pathname === normalized || pathname.startsWith(`${normalized}/`);
+  } else {
+    // Default: everything except explicitly excluded paths is Control UI
+    // (matches handleControlUiHttpRequest logic)
+    return true;
+  }
+}
+
 export type HooksRequestHandler = (req: IncomingMessage, res: ServerResponse) => Promise<boolean>;
 
 export function createHooksRequestHandler(
@@ -89,8 +118,8 @@ export function createHooksRequestHandler(
     if (fromQuery) {
       logHooks.warn(
         "Hook token provided via query parameter is deprecated for security reasons. " +
-        "Tokens in URLs appear in logs, browser history, and referrer headers. " +
-        "Use Authorization: Bearer <token> or X-OpenClaw-Token header instead.",
+          "Tokens in URLs appear in logs, browser history, and referrer headers. " +
+          "Use Authorization: Bearer <token> or X-OpenClaw-Token header instead.",
       );
     }
 
@@ -232,11 +261,11 @@ export function createGatewayHttpServer(opts: {
   const controlUiLoopbackGuard = createControlUiLoopbackGuard({ strict: strictLoopback });
   const httpServer: HttpServer = opts.tlsOptions
     ? createHttpsServer(opts.tlsOptions, (req, res) => {
-      void handleRequest(req, res);
-    })
+        void handleRequest(req, res);
+      })
     : createHttpServer((req, res) => {
-      void handleRequest(req, res);
-    });
+        void handleRequest(req, res);
+      });
 
   async function handleRequest(req: IncomingMessage, res: ServerResponse) {
     // Don't interfere with WebSocket upgrades; ws handles the 'upgrade' event.
@@ -294,11 +323,15 @@ export function createGatewayHttpServer(opts: {
         }
       }
       if (controlUiEnabled) {
-        // Apply loopback guard for Control UI requests
-        const guardResult = controlUiLoopbackGuard(req, res);
-        if (!guardResult.allowed) {
-          return; // Request was rejected by the guard
+        // Check if request targets Control UI paths before applying guard
+        if (isControlUiPath(req.url, controlUiBasePath)) {
+          // Apply loopback guard for Control UI requests
+          const guardResult = controlUiLoopbackGuard(req, res);
+          if (!guardResult.allowed) {
+            return; // Request was rejected by the guard
+          }
         }
+        // Now handle the actual Control UI requests
         if (
           handleControlUiAvatarRequest(req, res, {
             basePath: controlUiBasePath,
