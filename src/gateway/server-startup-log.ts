@@ -3,6 +3,7 @@ import type { loadConfig } from "../config/config.js";
 import { DEFAULT_MODEL, DEFAULT_PROVIDER } from "../agents/defaults.js";
 import { resolveConfiguredModelRef } from "../agents/model-selection.js";
 import { getResolvedLoggerSettings } from "../logging.js";
+import { isLoopbackHost } from "./net.js";
 
 export function logGatewayStartup(params: {
   cfg: ReturnType<typeof loadConfig>;
@@ -10,7 +11,11 @@ export function logGatewayStartup(params: {
   bindHosts?: string[];
   port: number;
   tlsEnabled?: boolean;
-  log: { info: (msg: string, meta?: Record<string, unknown>) => void };
+  controlUiEnabled?: boolean;
+  log: {
+    info: (msg: string, meta?: Record<string, unknown>) => void;
+    warn: (msg: string, meta?: Record<string, unknown>) => void;
+  };
   isNixMode: boolean;
 }) {
   const { provider: agentProvider, model: agentModel } = resolveConfiguredModelRef({
@@ -36,5 +41,14 @@ export function logGatewayStartup(params: {
   params.log.info(`log file: ${getResolvedLoggerSettings().file}`);
   if (params.isNixMode) {
     params.log.info("gateway: running in Nix mode (config managed externally)");
+  }
+
+  // Warn if Control UI is enabled on a non-loopback bind address
+  if (params.controlUiEnabled !== false && !isLoopbackHost(params.bindHost)) {
+    params.log.warn(
+      `Control UI is binding to a non-loopback address (${params.bindHost}). ` +
+      "The Control UI is intended for local development only and should not be exposed on public networks. " +
+      "To fix: bind to 127.0.0.1 (default) or disable Control UI.",
+    );
   }
 }
