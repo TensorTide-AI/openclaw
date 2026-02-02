@@ -27,6 +27,8 @@ export async function createGatewayRuntimeState(params: {
   port: number;
   controlUiEnabled: boolean;
   controlUiBasePath: string;
+  /** If true, reject Control UI requests from non-loopback addresses with HTTP 403 */
+  strictLoopback?: boolean;
   openAiChatCompletionsEnabled: boolean;
   openResponsesEnabled: boolean;
   openResponsesConfig?: import("../config/types.gateway.js").GatewayHttpResponsesConfig;
@@ -112,6 +114,7 @@ export async function createGatewayRuntimeState(params: {
       canvasHost,
       controlUiEnabled: params.controlUiEnabled,
       controlUiBasePath: params.controlUiBasePath,
+      strictLoopback: params.strictLoopback,
       openAiChatCompletionsEnabled: params.openAiChatCompletionsEnabled,
       openResponsesEnabled: params.openResponsesEnabled,
       openResponsesConfig: params.openResponsesConfig,

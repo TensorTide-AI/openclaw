@@ -8,11 +8,13 @@ import {
 } from "node:http";
 import { createServer as createHttpsServer } from "node:https";
 import type { CanvasHostHandler } from "../canvas-host/server.js";
-import type { createSubsystemLogger } from "../logging/subsystem.js";
 import { resolveAgentAvatar } from "../agents/identity-avatar.js";
 import { handleA2uiHttpRequest } from "../canvas-host/a2ui.js";
 import { loadConfig } from "../config/config.js";
+import { createSubsystemLogger } from "../logging/subsystem.js";
 import { handleSlackHttpRequest } from "../slack/http/index.js";
+import { createControlUiLoopbackGuard } from "./control-ui-loopback-guard.js";
+import { CONTROL_UI_AVATAR_PREFIX, normalizeControlUiBasePath } from "./control-ui-shared.js";
 import { handleControlUiAvatarRequest, handleControlUiHttpRequest } from "./control-ui.js";
 import { applyHookMappings } from "./hooks-mapping.js";
 import {
@@ -31,6 +33,7 @@ import { handleOpenAiHttpRequest } from "./openai-http.js";
 import { handleOpenResponsesHttpRequest } from "./openresponses-http.js";
 import { handleToolsInvokeHttpRequest } from "./tools-invoke-http.js";
 
+const log = createSubsystemLogger("gateway/http");
 type SubsystemLogger = ReturnType<typeof createSubsystemLogger>;
 
 type HookDispatchers = {
@@ -54,6 +57,37 @@ function sendJson(res: ServerResponse, status: number, body: unknown) {
   res.statusCode = status;
   res.setHeader("Content-Type", "application/json; charset=utf-8");
   res.end(JSON.stringify(body));
+}
+
+/**
+ * Check if a URL targets Control UI paths (without writing to response).
+ * This allows applying the loopback guard only for Control UI requests.
+ */
+function isControlUiPath(url: string | undefined, basePath: string): boolean {
+  if (!url) {
+    return false;
+  }
+  const pathname = new URL(url, "http://localhost").pathname;
+
+  const normalized = normalizeControlUiBasePath(basePath);
+
+  // Check avatar prefix
+  const avatarPrefix = normalized
+    ? `${normalized}${CONTROL_UI_AVATAR_PREFIX}/`
+    : `${CONTROL_UI_AVATAR_PREFIX}/`;
+  if (pathname.startsWith(avatarPrefix)) {
+    return true;
+  }
+
+  // Check base path
+  if (normalized) {
+    // With custom base path: must start with basePath/
+    return pathname === normalized || pathname.startsWith(`${normalized}/`);
+  } else {
+    // Default: everything except explicitly excluded paths is Control UI
+    // (matches handleControlUiHttpRequest logic)
+    return true;
+  }
 }
 
 export type HooksRequestHandler = (req: IncomingMessage, res: ServerResponse) => Promise<boolean>;
@@ -206,6 +240,8 @@ export function createGatewayHttpServer(opts: {
   canvasHost: CanvasHostHandler | null;
   controlUiEnabled: boolean;
   controlUiBasePath: string;
+  /** If true, reject Control UI requests from non-loopback addresses with HTTP 403 */
+  strictLoopback?: boolean;
   openAiChatCompletionsEnabled: boolean;
   openResponsesEnabled: boolean;
   openResponsesConfig?: import("../config/types.gateway.js").GatewayHttpResponsesConfig;
@@ -224,7 +260,9 @@ export function createGatewayHttpServer(opts: {
     handleHooksRequest,
     handlePluginRequest,
     resolvedAuth,
+    strictLoopback,
   } = opts;
+  const controlUiLoopbackGuard = createControlUiLoopbackGuard({ strict: strictLoopback });
   const httpServer: HttpServer = opts.tlsOptions
     ? createHttpsServer(opts.tlsOptions, (req, res) => {
         void handleRequest(req, res);
@@ -289,6 +327,15 @@ export function createGatewayHttpServer(opts: {
         }
       }
       if (controlUiEnabled) {
+        // Check if request targets Control UI paths before applying guard
+        if (isControlUiPath(req.url, controlUiBasePath)) {
+          // Apply loopback guard for Control UI requests
+          const guardResult = controlUiLoopbackGuard(req, res);
+          if (!guardResult.allowed) {
+            return; // Request was rejected by the guard
+          }
+        }
+        // Now handle the actual Control UI requests
         if (
           handleControlUiAvatarRequest(req, res, {
             basePath: controlUiBasePath,
@@ -310,7 +357,8 @@ export function createGatewayHttpServer(opts: {
       res.statusCode = 404;
       res.setHeader("Content-Type", "text/plain; charset=utf-8");
       res.end("Not Found");
-    } catch {
+    } catch (err) {
+      log.error("Internal Server Error in Gateway HTTP Server", { error: err });
       res.statusCode = 500;
       res.setHeader("Content-Type", "text/plain; charset=utf-8");
       res.end("Internal Server Error");

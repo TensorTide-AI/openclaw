@@ -291,6 +291,7 @@ export async function startGatewayServer(
     port,
     controlUiEnabled,
     controlUiBasePath,
+    strictLoopback: cfgAtStart.gateway?.controlUi?.strictLoopback,
     openAiChatCompletionsEnabled,
     openResponsesEnabled,
     openResponsesConfig,
@@ -375,7 +376,9 @@ export async function startGatewayServer(
     skillsRefreshTimer = setTimeout(() => {
       skillsRefreshTimer = null;
       const latest = loadConfig();
-      void refreshRemoteBinsForConnectedNodes(latest);
+      void refreshRemoteBinsForConnectedNodes(latest).catch((err) => {
+        logHooks.error(`Failed to refresh remote bins: ${err}`);
+      });
     }, skillsRefreshDelayMs);
   });
 
@@ -485,6 +488,7 @@ export async function startGatewayServer(
     bindHosts: httpBindHosts,
     port,
     tlsEnabled: gatewayTls.enabled,
+    controlUiEnabled,
     log,
     isNixMode,
   });
