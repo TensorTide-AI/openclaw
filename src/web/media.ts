@@ -200,7 +200,11 @@ async function loadWebMediaInternal(
   };
 
   if (/^https?:\/\//i.test(mediaUrl)) {
-    const fetched = await fetchRemoteMedia({ url: mediaUrl });
+    // Enforce a download cap during fetch to avoid unbounded memory usage.
+    // Use the largest per-kind cap (documents) to allow oversize images to
+    // be fetched and then compressed under a smaller maxBytes.
+    const fetchCap = Math.max(maxBytes ?? 0, maxBytesForKind("unknown"));
+    const fetched = await fetchRemoteMedia({ url: mediaUrl, maxBytes: fetchCap });
     const { buffer, contentType, fileName } = fetched;
     const kind = mediaKindFromMime(contentType);
     return await clampAndFinalize({ buffer, contentType, kind, fileName });
