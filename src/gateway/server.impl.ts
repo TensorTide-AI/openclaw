@@ -485,6 +485,7 @@ export async function startGatewayServer(
     bindHosts: httpBindHosts,
     port,
     tlsEnabled: gatewayTls.enabled,
+    controlUiEnabled,
     log,
     isNixMode,
   });

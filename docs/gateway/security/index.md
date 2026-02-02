@@ -85,6 +85,34 @@ keep it off unless you are actively debugging and can revert quickly.
 
 `openclaw security audit` warns when this setting is enabled.
 
+### Local-Only Default
+
+The Control UI is intended for **local development only**. By default:
+
+- The Gateway binds to `127.0.0.1` (loopback), making the Control UI accessible only from localhost.
+- Requests from non-loopback addresses trigger a warning in the logs.
+- The Gateway emits a startup warning if Control UI is enabled on a non-loopback bind address.
+
+**Common mistakes to avoid:**
+
+- Binding to `0.0.0.0` without understanding the exposure.
+- Exposing the Control UI via reverse proxy without proper authentication.
+- Running in cloud VMs or containers with default networking that exposes the Gateway.
+
+### Strict Loopback Mode
+
+For stricter enforcement, enable `strictLoopback` which rejects Control UI requests from non-loopback addresses with HTTP 403:
+
+```json5
+{
+  gateway: {
+    strictLoopback: true, // Reject Control UI from non-localhost with HTTP 403
+  },
+}
+```
+
+Without this setting, non-loopback requests are warned but allowed (soft default).
+
 ## Reverse Proxy Configuration
 
 If you run the Gateway behind a reverse proxy (nginx, Caddy, Traefik, etc.), you should configure `gateway.trustedProxies` for proper client IP detection.
