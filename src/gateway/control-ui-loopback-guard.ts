@@ -32,7 +32,7 @@ export function createControlUiLoopbackGuard(opts: ControlUiLoopbackGuardOptions
 
     log.warn(
       `Control UI accessed from non-loopback address: ${remoteAddress ?? "<unknown>"}. ` +
-      "The Control UI should not be exposed on public networks.",
+        "The Control UI should not be exposed on public networks.",
     );
 
     if (strict) {

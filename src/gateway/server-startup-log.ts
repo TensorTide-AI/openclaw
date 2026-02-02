@@ -47,8 +47,8 @@ export function logGatewayStartup(params: {
   if (params.controlUiEnabled !== false && !isLoopbackHost(params.bindHost)) {
     params.log.warn(
       `Control UI is binding to a non-loopback address (${params.bindHost}). ` +
-      "The Control UI is intended for local development only and should not be exposed on public networks. " +
-      "To fix: bind to 127.0.0.1 (default) or disable Control UI.",
+        "The Control UI is intended for local development only and should not be exposed on public networks. " +
+        "To fix: bind to 127.0.0.1 (default) or disable Control UI.",
     );
   }
 }
