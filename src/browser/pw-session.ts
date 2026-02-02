@@ -286,6 +286,24 @@ export function ensurePageState(page: Page): PageState {
   return state;
 }
 
+/**
+ * Clear Playwright's default colorScheme emulation for a CDP-connected page.
+ *
+ * When Playwright connects to an existing browser via `connectOverCDP`, it
+ * initialises each page with `Emulation.setEmulatedMedia` using a default
+ * `colorScheme` of `"light"` (hardcoded fallback in Playwright's Page when no
+ * explicit context option is provided). This overrides the host browser's
+ * `prefers-color-scheme` system preference and the change persists even after
+ * the CDP session disconnects.
+ *
+ * Calling `page.emulateMedia({ colorScheme: null })` maps to the internal
+ * `"no-override"` sentinel, which sends an empty-string feature value via CDP
+ * and restores the browser's native colour-scheme preference.
+ */
+function clearDefaultColorScheme(page: Page): void {
+  page.emulateMedia({ colorScheme: null }).catch(() => {});
+}
+
 function observeContext(context: BrowserContext) {
   if (observedContexts.has(context)) {
     return;
@@ -296,7 +314,10 @@ function observeContext(context: BrowserContext) {
   for (const page of context.pages()) {
     ensurePageState(page);
   }
-  context.on("page", (page) => ensurePageState(page));
+  context.on("page", (page) => {
+    ensurePageState(page);
+    clearDefaultColorScheme(page);
+  });
 }
 
 export function ensureContextState(context: BrowserContext): ContextState {
@@ -336,6 +357,15 @@ async function connectBrowser(cdpUrl: string): Promise<ConnectedBrowser> {
         const connected: ConnectedBrowser = { browser, cdpUrl: normalized };
         cached = connected;
         observeBrowser(browser);
+
+        // Undo Playwright's default colorScheme override on all existing pages.
+        // See clearDefaultColorScheme() for full explanation.
+        for (const context of browser.contexts()) {
+          for (const page of context.pages()) {
+            clearDefaultColorScheme(page);
+          }
+        }
+
         browser.on("disconnected", () => {
           if (cached?.browser === browser) {
             cached = null;
