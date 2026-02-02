@@ -65,6 +65,51 @@ function resolveTranscriptPath(params: {
   return path.join(path.dirname(storePath), `${sessionId}.jsonl`);
 }
 
+/**
+ * Get the id of the last entry in the transcript file.
+ * Used to set parentId for injected messages to maintain tree structure.
+ *
+ * Optimized to read only the tail of the file instead of loading the entire
+ * transcript into memory. Falls back to session id if no valid entry found.
+ */
+function getLastEntryId(transcriptPath: string): string | null {
+  const CHUNK_SIZE = 4096;
+  let fd: number | undefined;
+  try {
+    const stat = fs.statSync(transcriptPath);
+    if (stat.size === 0) {
+      return null;
+    }
+    fd = fs.openSync(transcriptPath, "r");
+    const readSize = Math.min(CHUNK_SIZE, stat.size);
+    const buffer = Buffer.alloc(readSize);
+    fs.readSync(fd, buffer, 0, readSize, stat.size - readSize);
+    const chunk = buffer.toString("utf-8");
+    const lines = chunk.split("\n").filter((l) => l.trim());
+    for (let i = lines.length - 1; i >= 0; i--) {
+      try {
+        const entry = JSON.parse(lines[i]);
+        if (entry.id) {
+          return entry.id;
+        }
+      } catch {
+        // partial line at chunk boundary, try previous
+      }
+    }
+  } catch {
+    // ignore read/stat errors
+  } finally {
+    if (fd !== undefined) {
+      try {
+        fs.closeSync(fd);
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+  return null;
+}
+
 function ensureTranscriptFile(params: { transcriptPath: string; sessionId: string }): {
   ok: boolean;
   error?: string;
@@ -120,6 +165,7 @@ function appendAssistantTranscriptMessage(params: {
 
   const now = Date.now();
   const messageId = randomUUID().slice(0, 8);
+  const parentId = getLastEntryId(transcriptPath) ?? params.sessionId;
   const labelPrefix = params.label ? `[${params.label}]\n\n` : "";
   const messageBody: Record<string, unknown> = {
     role: "assistant",
@@ -131,6 +177,7 @@ function appendAssistantTranscriptMessage(params: {
   const transcriptEntry = {
     type: "message",
     id: messageId,
+    parentId,
     timestamp: new Date(now).toISOString(),
     message: messageBody,
   };
@@ -652,6 +699,7 @@ export const chatHandlers: GatewayRequestHandlers = {
     // Build transcript entry
     const now = Date.now();
     const messageId = randomUUID().slice(0, 8);
+    const parentId = getLastEntryId(transcriptPath) ?? sessionId;
     const labelPrefix = p.label ? `[${p.label}]\n\n` : "";
     const messageBody: Record<string, unknown> = {
       role: "assistant",
@@ -663,6 +711,7 @@ export const chatHandlers: GatewayRequestHandlers = {
     const transcriptEntry = {
       type: "message",
       id: messageId,
+      parentId,
       timestamp: new Date(now).toISOString(),
       message: messageBody,
     };
