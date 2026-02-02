@@ -31,12 +31,14 @@ RUN pnpm ui:build
 
 ENV NODE_ENV=production
 
-# Create startup script that configures OpenAI from env var
+# Create startup script using POSIX sh (not bash) for portability
+# Uses explicit path /home/node/.openclaw to avoid $HOME build vs runtime mismatch
 RUN cat > /app/docker-entrypoint.sh << 'ENTRYPOINT_EOF'
-#!/bin/bash
+#!/bin/sh
 set -e
 
-STATE_DIR=${OPENCLAW_STATE_DIR:-$HOME/.openclaw}
+# Use explicit path for node user, or OPENCLAW_STATE_DIR if set
+STATE_DIR="${OPENCLAW_STATE_DIR:-/home/node/.openclaw}"
 mkdir -p "$STATE_DIR"
 CONFIG_FILE="$STATE_DIR/openclaw.json"
 
@@ -46,55 +48,41 @@ if [ "$OPENCLAW_RESET_CONFIG" = "true" ] && [ -f "$CONFIG_FILE" ]; then
   rm -f "$CONFIG_FILE"
 fi
 
-# Build config with OpenAI if API key is provided
+# Create minimal config if none exists
+# Note: OPENAI_API_KEY is read from env at runtime by OpenClaw, not stored in config
 if [ ! -f "$CONFIG_FILE" ]; then
   echo "Creating new config at $CONFIG_FILE"
-  if [ -n "$OPENAI_API_KEY" ]; then
-    cat > "$CONFIG_FILE" << EOF
-{
-  "env": {
-    "OPENAI_API_KEY": "$OPENAI_API_KEY"
-  },
-  "gateway": {
-    "controlUi": {
-      "allowInsecureAuth": true
-    },
-    "auth": {
-      "mode": "token"
-    }
-  },
-  "agents": {
-    "defaults": {
-      "model": {
-        "primary": "openai/gpt-4o"
-      }
-    }
-  }
-}
-EOF
-    echo "Configured with OpenAI (gpt-4o)"
-  else
-    cat > "$CONFIG_FILE" << EOF
+  cat > "$CONFIG_FILE" << EOF
 {
   "gateway": {
     "controlUi": {
       "allowInsecureAuth": true
-    },
-    "auth": {
-      "mode": "token"
     }
   }
 }
 EOF
-    echo "Configured without OpenAI (no OPENAI_API_KEY)"
-  fi
+  echo "Config created. Set OPENAI_API_KEY env var for LLM access."
 fi
 
-exec node dist/index.js gateway --allow-unconfigured --port ${PORT:-10000} --bind lan
+# Determine bind mode based on whether auth token is configured
+# --bind lan requires OPENCLAW_GATEWAY_TOKEN or OPENCLAW_GATEWAY_PASSWORD
+BIND_MODE="loopback"
+if [ -n "$OPENCLAW_GATEWAY_TOKEN" ] || [ -n "$OPENCLAW_GATEWAY_PASSWORD" ]; then
+  BIND_MODE="lan"
+  echo "Auth configured, binding to LAN (0.0.0.0)"
+else
+  echo "No auth token set, binding to loopback only (127.0.0.1)"
+  echo "Set OPENCLAW_GATEWAY_TOKEN to enable LAN binding for health checks"
+fi
+
+exec node dist/index.js gateway --allow-unconfigured --port "${PORT:-10000}" --bind "$BIND_MODE"
 ENTRYPOINT_EOF
 RUN chmod +x /app/docker-entrypoint.sh
 
 # Security hardening: Run as non-root user
 USER node
+
+# Set default state dir for node user
+ENV OPENCLAW_STATE_DIR=/home/node/.openclaw
 
 CMD ["/app/docker-entrypoint.sh"]
