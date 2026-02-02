@@ -2,6 +2,7 @@ import type { OpenClawConfig } from "../config/config.js";
 import type { DispatchFromConfigResult } from "./reply/dispatch-from-config.js";
 import type { FinalizedMsgContext, MsgContext } from "./templating.js";
 import type { GetReplyOptions } from "./types.js";
+import { triggerMessageReceived } from "../hooks/message-hooks.js";
 import { dispatchReplyFromConfig } from "./reply/dispatch-from-config.js";
 import { finalizeInboundContext } from "./reply/inbound-context.js";
 import {
@@ -22,6 +23,18 @@ export async function dispatchInboundMessage(params: {
   replyResolver?: typeof import("./reply.js").getReplyFromConfig;
 }): Promise<DispatchInboundResult> {
   const finalized = finalizeInboundContext(params.ctx);
+
+  // Trigger message:received hook before processing (fire-and-forget to avoid blocking)
+  // Only trigger if sessionKey is present to avoid collapsing events into unusable bucket
+  if (finalized.SessionKey) {
+    triggerMessageReceived(finalized.SessionKey, finalized).catch((err) => {
+      console.error(
+        "[message:received hook] Error:",
+        err instanceof Error ? err.message : String(err),
+      );
+    });
+  }
+
   return await dispatchReplyFromConfig({
     ctx: finalized,
     cfg: params.cfg,
